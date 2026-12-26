@@ -242,9 +242,23 @@ if ($RepoDir) {
         $r = Invoke-GitRaw @('-C', $RepoDir, 'remote', 'add', 'origin', $remoteUrl)
         if ($r.Code -ne 0) { $r.Lines | ForEach-Object { Write-Output "  $_" }; throw 'git remote add 失败' }
 
-        $r = Invoke-GitRaw @('-C', $RepoDir, 'push', '-u', 'origin', $Branch)
-        if ($r.Code -eq 0) { $pushed = $true; break }
-        $joined = ($r.Lines -join "`n")
+        # push：网络抖动自动重试（最多 3 次，间隔 3 秒）；hash algorithm 交给外层换 sha256 重来
+        $joined = ''
+        $pushOk = $false
+        for ($tr = 1; $tr -le 3; $tr++) {
+            $r = Invoke-GitRaw @('-C', $RepoDir, '-c', 'http.lowSpeedLimit=1024', '-c', 'http.lowSpeedTime=30', 'push', '-u', 'origin', $Branch)
+            if ($r.Code -eq 0) { $pushOk = $true; break }
+            $joined = ($r.Lines -join "`n")
+            if ($joined -match 'hash algorithm') { break }
+            $transient = $joined -match 'Connection was reset|Recv failure|Send failure|Failed to connect|Connection timed out|Operation timed out|RPC failed|early EOF|remote end hung up|Could not resolve host|TLS|SSL|Empty reply'
+            if ($tr -lt 3 -and $transient) {
+                Write-Output "[retry] push 网络错误（第 $tr/3 次），3 秒后重试"
+                Start-Sleep -Seconds 3
+                continue
+            }
+            break
+        }
+        if ($pushOk) { $pushed = $true; break }
         if ($attempt -eq 1 -and $joined -match 'hash algorithm') { continue }
         $r.Lines | ForEach-Object { Write-Output "  $_" }
         throw "git push 失败（exit=$($r.Code)）"

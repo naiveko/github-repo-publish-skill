@@ -118,6 +118,7 @@ $env:GIT_TERMINAL_PROMPT = '0'
 ```
 
 - `-c credential.helper=wincred` 只对本次命令生效，不写进 `.git/config`；配合 `GIT_TERMINAL_PROMPT=0` 防止卡在交互输入。
+- 直连 github.com 偶发 `fatal: unable to access '...': Recv failure: Connection was reset`（刚建完仓立刻 push 时遇到过，约 1 分钟后恢复）：直接重试即可。怕挂死可加 `-c http.lowSpeedLimit=1024 -c http.lowSpeedTime=30`；`scripts/publish-github-repo.ps1` 已内置 3 次重试与低速超时。
 - 直接调 `git.exe` 就行，不需要经 `niu.exe -c`。
 - 仓库里已有 `.git` 就别重复 init；先 `git status --short --branch` / `git log --oneline -3` 看状态。
 
@@ -205,5 +206,7 @@ $t.tree | Where-Object { $_.type -eq 'blob' } | ForEach-Object { '{0,7}  {1}' -f
 | API 422 `name already exists on this account` | 仓库重名 | 换名，或直接往已有仓库 push |
 | description 变成乱码 | 中文按默认编码发送 | `[Text.Encoding]::UTF8.GetBytes($json)` + `charset=utf-8` |
 | `raw.githubusercontent.com` 503 | 临时故障 | 走 `api.github.com` contents/readme |
+| `fatal: unable to access '...': Recv failure: Connection was reset` | 到 github.com 的连接被瞬时重置 | 重试 push（脚本自动重试 3 次）；此时 `api.github.com` 仍可用，建仓/改 topics 不受影响 |
+| 空仓库上 `POST /git/blobs` 返回 409 `Git Repository is empty` | Git Data API 要求仓库已有提交 | 先 push 或用 Contents API 放第一个文件；脚本走的是 git push，不受影响 |
 | push 一直等输入 | 没设 `GIT_TERMINAL_PROMPT=0` / 没带 `credential.helper=wincred` | 两个都加 |
 | `gh` 找不到 | 本机没装 gh CLI | 用绝对路径 `git.exe` + REST API |
